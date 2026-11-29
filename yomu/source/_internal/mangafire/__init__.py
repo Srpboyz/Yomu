@@ -11,6 +11,15 @@ from .vrf import get_vrf_token
 class MangaFire(Source):
     BASE_URL = "https://mangafire.to"
     API_URL = BASE_URL + "/api"
+    has_filters = True
+    filters = {
+        "content-rating": {
+            "display_name": "Content Rating",
+            "value": ["safe", "suggestive"],
+            "options": ["safe", "suggestive", "erotica", "pornographic"],
+            "type": FilterType.LIST,
+        }
+    }
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -20,7 +29,12 @@ class MangaFire(Source):
 
     def get_latest(self, page: int) -> Request:
         path = "/titles"
-        params = {"order[chapter_updated_at]": "desc", "page": page, "limit": 50}
+        params = {
+            "content_rating[]": self.filters["content-rating"]["value"],
+            "order[chapter_updated_at]": "desc",
+            "page": page,
+            "limit": 50,
+        }
         params["vrf"] = get_vrf_token(path, params)
         return Request(Url(MangaFire.API_URL + path, params=params))
 
@@ -31,7 +45,7 @@ class MangaFire(Source):
         path = "/titles"
         params = {
             "keyword": query,
-            "content_rating[]": ["safe", "suggestive"],
+            "content_rating[]": self.filters["content-rating"]["value"],
             "order[relevance]": "desc",
             "page": 1,
             "limit": 30,
@@ -157,3 +171,11 @@ class MangaFire(Source):
         request = super().get_page(page)
         request.setRawHeader(b"Referer", f"{MangaFire.BASE_URL}/".encode())
         return request
+
+    def update_filters(self, filters) -> None:
+        new_filters = filters["content-rating"]
+        if new_filters == self.filters["content-rating"]["value"]:
+            return False
+
+        self.filters["content-rating"]["value"] = new_filters
+        return True
