@@ -43,7 +43,7 @@ Built in:
 * The Blank Scans (Removed)
 * ToonGod
 * Toonily
-* WebtoonXYZ (Removed; Site Down)
+* WebtoonXYZ
 * Weeb Central
 
 If you wish to add your own sources, you can add them to:

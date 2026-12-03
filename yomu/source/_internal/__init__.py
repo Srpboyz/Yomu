@@ -13,6 +13,7 @@ from .templescan import TempleScan
 from .toongod import ToonGod
 from .toonily import Toonily
 from .toonverse import ToonVerse
+from .webtoonxyz import WebtoonXYZ
 from .weebcentral import WeebCentral
 
 
@@ -33,5 +34,6 @@ def _default_sources() -> list:
         ToonGod,
         ToonVerse,
         Toonily,
+        WebtoonXYZ,
         WeebCentral,
     ]
