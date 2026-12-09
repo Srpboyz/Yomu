@@ -267,6 +267,16 @@ Downloads DownloadItem > .QFrame {
     background-color: #0067F8;
 }
 
+History HistoryItem > QLabel#Title {
+    font-size: 25px;
+    font-weight: bold;
+}
+
+History HistoryItem > QLabel#Time {
+    color: #777777;
+    font-size: 14px;
+}
+
 SourcePage {
     border: none;
     outline: 0;

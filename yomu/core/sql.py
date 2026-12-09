@@ -4,10 +4,11 @@ from logging import getLogger
 from typing import TYPE_CHECKING
 
 from PyQt6.QtSql import QSqlDatabase, QSqlQuery
+from dateutil.relativedelta import relativedelta
 
 from yomu.source import Chapter as SourceChapter, Manga as SourceManga, Source
 
-from .models import Manga, Chapter, Category
+from .models import Manga, Chapter, Category, MangaHistory
 from .utils import app_data_path
 
 if TYPE_CHECKING:
@@ -79,6 +80,14 @@ class Sql:
                    DELETE FROM category_mangas WHERE manga_id = NEW.id;
                END;
             """
+        )
+        query.exec(
+            """CREATE TABLE IF NOT EXISTS history(manga_id INTEGER PRIMARY KEY,
+                                                  opened INTEGER NOT NULL,
+                                                  FOREIGN KEY (manga_id) REFERENCES mangas(id) ON DELETE CASCADE);"""
+        )
+        query.exec(
+            "CREATE INDEX IF NOT EXISTS history_opened_index ON history(opened);"
         )
 
     def create_query(self) -> QSqlQuery:
@@ -279,20 +288,20 @@ class Sql:
             if not query.exec() or not query.first():
                 continue
 
-            manga = Manga(
-                id=query.value("id"),
-                source=source,
-                title=query.value("title"),
-                description=query.value("description"),
-                author=query.value("author"),
-                artist=query.value("artist"),
-                thumbnail=query.value("thumbnail"),
-                url=query.value("url"),
-                library=bool(query.value("library")),
-                initialized=bool(query.value("initialized")),
+            mangas.append(
+                Manga(
+                    id=query.value("id"),
+                    source=source,
+                    title=query.value("title"),
+                    description=query.value("description"),
+                    author=query.value("author"),
+                    artist=query.value("artist"),
+                    thumbnail=query.value("thumbnail"),
+                    url=query.value("url"),
+                    library=bool(query.value("library")),
+                    initialized=bool(query.value("initialized")),
+                )
             )
-
-            mangas.append(manga)
 
         return mangas
 
@@ -410,9 +419,7 @@ class Sql:
         if not query.first():
             return None
 
-        source = source = self.app.source_manager.get_source(
-            query.value("mangas.source")
-        )
+        source = self.app.source_manager.get_source(query.value("mangas.source"))
         if source is None:
             return None
 
@@ -535,7 +542,7 @@ class Sql:
             query.addBindValue([chapter.url for chapter in chapters_to_add])
             chapters_added = query.execBatch()
         else:
-            chapters_added = True
+            chapters_added = False
 
         if chapters_to_update:
             query.prepare(
@@ -596,6 +603,64 @@ class Sql:
                 f"Failed mark chapter ({chapter.title}) as downloaded - {query.lastError().text()}"
             )
         return ret
+
+    def get_history(self) -> list[MangaHistory]:
+        query = self.create_query()
+        query.prepare(
+            """SELECT  m.*, opened
+               FROM history h
+               INNER JOIN mangas m ON h.manga_id = m.id
+               WHERE h.opened > :oldest
+               ORDER BY h.opened DESC
+               LIMIT 50;"""
+        )
+        query.bindValue(
+            ":oldest", (datetime.now() - relativedelta(months=3)).timestamp()
+        )
+        query.setForwardOnly(True)
+        if not query.exec():
+            logger.error(f"Failed to get history - {query.lastError().text()}")
+        sources = self.app.source_manager
+
+        history: list[MangaHistory] = []
+        while query.next():
+            source = sources.get_source(query.value("source"))
+            if source is None:
+                continue
+            history.append(
+                MangaHistory(
+                    manga=Manga(
+                        id=query.value("id"),
+                        source=source,
+                        title=query.value("title"),
+                        description=query.value("description"),
+                        author=query.value("author"),
+                        artist=query.value("artist"),
+                        thumbnail=query.value("thumbnail"),
+                        url=query.value("url"),
+                        library=bool(query.value("library")),
+                        initialized=bool(query.value("initialized")),
+                    ),
+                    opened=datetime.fromtimestamp(query.value("opened")),
+                )
+            )
+        return history
+
+    def update_manga_history(self, manga: Manga) -> bool:
+        query = self.create_query()
+        query.prepare(
+            """INSERT INTO history
+               VALUES (:manga_id, :opened)
+               ON CONFLICT(manga_id) DO UPDATE
+               SET opened = EXCLUDED.opened;"""
+        )
+        query.bindValue(":manga_id", manga.id)
+        query.bindValue(":opened", datetime.now().timestamp())
+        if not query.exec():
+            logger.error(f"Failed to update history for {manga.id}")
+            return False
+        self.app.history_updated.emit(manga)
+        return True
 
     def commit(self) -> None:
         self._conn.commit()

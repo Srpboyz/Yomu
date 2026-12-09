@@ -121,3 +121,9 @@ class Page:
 class Category:
     id: int
     name: str
+
+
+@dataclass
+class MangaHistory:
+    manga: Manga
+    opened: datetime

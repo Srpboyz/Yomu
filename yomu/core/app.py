@@ -45,7 +45,7 @@ __all__ = ("YomuApp",)
 
 QApplication.setApplicationName(APP_NAME)
 QApplication.setApplicationDisplayName(APP_NAME)
-QApplication.setApplicationVersion("1.4.11")
+QApplication.setApplicationVersion("1.4.12")
 if sys.platform == "linux":
     QApplication.setDesktopFileName("yomu")
 
@@ -123,6 +123,7 @@ class YomuApp(QApplication):
     chapter_download_status_changed = pyqtSignal(Chapter)
 
     source_filters_updated = pyqtSignal((Source, dict))
+    history_updated = pyqtSignal(Manga)
 
     def __init__(self, argv: list[str]) -> None:
         super().__init__(argv)

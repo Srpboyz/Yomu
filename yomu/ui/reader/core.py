@@ -396,6 +396,7 @@ class Reader(QScrollArea, StackWidgetMixin):
         self._pages = []
         self.current_view.clear()
 
+        self.sql.update_manga_history(chapter.manga)
         self.chapter_changed.emit(chapter)
 
         self._fetch_pages()

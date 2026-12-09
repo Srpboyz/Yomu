@@ -1,10 +1,10 @@
-from typing import Callable, TYPE_CHECKING
+from typing import Any, Callable, Generator, TYPE_CHECKING
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPalette
 from PyQt6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
 
-from yomu.ui.components.iterator import LayoutIterator
+from yomu.ui.components.iterator import LayoutIterator, iter_layout
 from .carditem import BaseCardItem, CardSpacer
 from .selector import CardSelector
 
@@ -13,6 +13,9 @@ if TYPE_CHECKING:
 
 
 class VerticalBoxLayout[T: BaseCardItem](QVBoxLayout):
+    def __iter__(self) -> Generator[T, Any, None]:
+        return iter_layout(self)
+
     def widgetAt(self, index: int) -> T | None:
         if (item := self.itemAt(index)) is not None:
             return item.widget()
