@@ -8,6 +8,7 @@ from dateutil.relativedelta import relativedelta
 
 from yomu.source import Chapter as SourceChapter, Manga as SourceManga, Source
 
+from .exceptions import YomuException
 from .models import Manga, Chapter, Category, MangaHistory
 from .utils import app_data_path
 
@@ -15,6 +16,11 @@ if TYPE_CHECKING:
     from .app import YomuApp
 
 logger = getLogger(__name__)
+
+
+class SqlException(YomuException):
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
 
 
 class Sql:
@@ -26,69 +32,84 @@ class Sql:
         if not self._conn.open():
             raise FileNotFoundError("Failed to open sql file")
 
-        self._create_tables()
+        self._init()
 
-    def _create_tables(self) -> None:
+    def _init(self) -> None:
         query = self.create_query()
-        query.exec(
-            """CREATE TABLE IF NOT EXISTS mangas (id INTEGER PRIMARY KEY,
-                                                  source INTEGER NOT NULL,
-                                                  title TEXT NOT NULL,
-                                                  description TEXT,
-                                                  author TEXT,
-                                                  artist TEXT,
-                                                  thumbnail TEXT,
-                                                  url TEXT NOT NULL,
-                                                  library BOOLEAN NOT NULL DEFAULT FALSE,
-                                                  initialized BOOLEAN NOT NULL DEFAULT FALSE,
-                                                  UNIQUE(source, url));"""
-        )
-        query.exec("CREATE INDEX IF NOT EXISTS mangas_url_index ON mangas(url);")
+        if not query.exec("PRAGMA user_version;") or not query.next():
+            raise SqlException("Failed get the database version")
+        version = int(query.value("user_version"))
 
-        query.exec(
-            """CREATE TABLE IF NOT EXISTS chapters (id INTEGER PRIMARY KEY,
-                                                    manga_id INTEGER NOT NULL,
-                                                    number INTEGER NOT NULL,
-                                                    title TEXT NOT NULL,
-                                                    url TEXT NOT NULL,
-                                                    uploaded INTEGER NOT NULL,
-                                                    downloaded BOOLEAN NOT NULL DEFAULT FALSE,
-                                                    read BOOLEAN NOT NULL DEFAULT FALSE,
-                                                    FOREIGN KEY(manga_id) REFERENCES mangas(id) ON DELETE CASCADE,
-                                                    UNIQUE(manga_id, url));"""
-        )
-        query.exec("CREATE INDEX IF NOT EXISTS chapters_id_index ON chapters(id);")
-        query.exec(
-            "CREATE INDEX IF NOT EXISTS chapters_manga_id_index ON chapters(manga_id);"
-        )
+        if version < 1:
+            query.exec(
+                """CREATE TABLE IF NOT EXISTS mangas (id INTEGER PRIMARY KEY,
+                                                      source INTEGER NOT NULL,
+                                                      title TEXT NOT NULL,
+                                                      description TEXT,
+                                                      author TEXT,
+                                                      artist TEXT,
+                                                      thumbnail TEXT,
+                                                      url TEXT NOT NULL,
+                                                      library BOOLEAN NOT NULL DEFAULT FALSE,
+                                                      initialized BOOLEAN NOT NULL DEFAULT FALSE,
+                                                      UNIQUE(source, url));"""
+            )
+            query.exec("CREATE INDEX IF NOT EXISTS mangas_url_index ON mangas(url);")
 
-        query.exec(
-            """CREATE TABLE IF NOT EXISTS categories (id INTEGER PRIMARY KEY,
-                                                      name TEXT NOT NULL);"""
-        )
-        query.exec(
-            """CREATE TABLE IF NOT EXISTS category_mangas (category_id INTEGER NOT NULL,
-                                                           manga_id INTEGER NOT NULL,
-                                                           PRIMARY KEY (category_id, manga_id),
-                                                           FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE,
-                                                           FOREIGN KEY (manga_id) REFERENCES mangas(id) ON DELETE CASCADE);"""
-        )
-        query.exec(
-            """CREATE TRIGGER IF NOT EXISTS category_manga_library_update
-               AFTER UPDATE ON mangas WHEN NEW.library = FALSE
-               BEGIN
-                   DELETE FROM category_mangas WHERE manga_id = NEW.id;
-               END;
-            """
-        )
-        query.exec(
-            """CREATE TABLE IF NOT EXISTS history(manga_id INTEGER PRIMARY KEY,
-                                                  opened INTEGER NOT NULL,
-                                                  FOREIGN KEY (manga_id) REFERENCES mangas(id) ON DELETE CASCADE);"""
-        )
-        query.exec(
-            "CREATE INDEX IF NOT EXISTS history_opened_index ON history(opened);"
-        )
+            query.exec(
+                """CREATE TABLE IF NOT EXISTS chapters (id INTEGER PRIMARY KEY,
+                                                        manga_id INTEGER NOT NULL,
+                                                        number INTEGER NOT NULL,
+                                                        title TEXT NOT NULL,
+                                                        url TEXT NOT NULL,
+                                                        uploaded INTEGER NOT NULL,
+                                                        downloaded BOOLEAN NOT NULL DEFAULT FALSE,
+                                                        read BOOLEAN NOT NULL DEFAULT FALSE,
+                                                        FOREIGN KEY(manga_id) REFERENCES mangas(id) ON DELETE CASCADE,
+                                                        UNIQUE(manga_id, url));"""
+            )
+            query.exec(
+                "CREATE INDEX IF NOT EXISTS chapters_manga_id_index ON chapters(manga_id);"
+            )
+
+            query.exec(
+                """CREATE TABLE IF NOT EXISTS categories (id INTEGER PRIMARY KEY,
+                                                          name TEXT NOT NULL);"""
+            )
+            query.exec(
+                """CREATE TABLE IF NOT EXISTS category_mangas (category_id INTEGER NOT NULL,
+                                                               manga_id INTEGER NOT NULL,
+                                                               PRIMARY KEY (category_id, manga_id),
+                                                               FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE,
+                                                               FOREIGN KEY (manga_id) REFERENCES mangas(id) ON DELETE CASCADE);"""
+            )
+            query.exec(
+                "CREATE INDEX IF NOT EXISTS category_mangas_manga_id_index ON category_mangas(manga_id);"
+            )
+
+            query.exec(
+                """CREATE TABLE IF NOT EXISTS history(manga_id INTEGER PRIMARY KEY,
+                                                      opened INTEGER NOT NULL,
+                                                      FOREIGN KEY (manga_id) REFERENCES mangas(id) ON DELETE CASCADE);"""
+            )
+            query.exec(
+                "CREATE INDEX IF NOT EXISTS history_opened_index ON history(opened);"
+            )
+            query.exec("PRAGMA user_version = 1;")
+            version = 1
+
+        if version < 2:
+            query.exec("DROP INDEX IF EXISTS chapters_id_index;")
+            query.exec("DROP TRIGGER IF EXISTS category_manga_library_update;")
+            query.exec(
+                """CREATE TRIGGER category_manga_library_update
+                   AFTER UPDATE ON mangas WHEN OLD.library = TRUE AND NEW.library = FALSE
+                   BEGIN
+                       DELETE FROM category_mangas WHERE manga_id = NEW.id;
+                   END;"""
+            )
+            query.exec("PRAGMA user_version = 2;")
+            version = 2
 
     def create_query(self) -> QSqlQuery:
         query = QSqlQuery(self._conn)
@@ -244,27 +265,6 @@ class Sql:
             )
         return ret
 
-    def get_manga_by_id(self, id: int) -> Manga | None:
-        query = self.create_query()
-        query.prepare("SELECT * FROM mangas WHERE id = :id")
-        query.bindValue(":id", id)
-        if query.exec() and query.first():
-            source = self.app.source_manager.get_source(query.value("source"))
-            return Manga(
-                id=query.value("id"),
-                source=source,
-                title=query.value("title"),
-                description=query.value("description"),
-                author=query.value("author"),
-                artist=query.value("artist"),
-                thumbnail=query.value("thumbnail"),
-                url=query.value("url"),
-                library=query.value("library"),
-                initialized=bool(query.value("initialized")),
-            )
-
-        return None
-
     def add_and_get_mangas(
         self, source: Source, smangas: list[SourceManga]
     ) -> list[Manga]:
@@ -304,32 +304,6 @@ class Sql:
             )
 
         return mangas
-
-    def get_manga_info(self, smanga: SourceManga) -> Manga | None:
-        query = self.create_query()
-        query.setForwardOnly(True)
-        query.prepare("SELECT * FROM mangas WHERE url = :url;")
-
-        query.bindValue(":url", smanga.url)
-        if not query.exec() or not query.first():
-            return None
-
-        source = self.app.source_manager.get_source(query.value("source"))
-        if source is None:
-            return None
-
-        return Manga(
-            id=query.value("id"),
-            source=source,
-            title=query.value("title"),
-            description=query.value("description"),
-            author=query.value("author"),
-            artist=query.value("artist"),
-            thumbnail=query.value("thumbnail"),
-            url=query.value("url"),
-            library=bool(query.value("library")),
-            initialized=bool(query.value("initialized")),
-        )
 
     def update_manga_info(
         self,
@@ -403,52 +377,6 @@ class Sql:
             )
 
         return chapters
-
-    def get_chapter_by_id(self, chapter_id: int) -> Chapter | None:
-        query = self.create_query()
-        query.prepare(
-            "SELECT * FROM chapters INNER JOIN mangas ON mangas.id = chapters.manga_id WHERE chapters.id = :chapter_id;"
-        )
-        query.bindValue(":chapter_id", chapter_id)
-
-        if not query.exec():
-            return logger.error(
-                f"Failed to get chapter with id {chapter_id} - {query.lastError().text()}"
-            )
-
-        if not query.first():
-            return None
-
-        source = self.app.source_manager.get_source(query.value("mangas.source"))
-        if source is None:
-            return None
-
-        manga = Manga(
-            id=query.value("mangas.id"),
-            source=source,
-            title=query.value("mangas.title"),
-            description=query.value("mangas.description"),
-            author=query.value("mangas.author"),
-            artist=query.value("mangas.artist"),
-            thumbnail=query.value("mangas.thumbnail"),
-            url=query.value("mangas.url"),
-            library=bool(query.value("mangas.library")),
-            initialized=bool(query.value("mangas.initialized")),
-        )
-
-        uploaded = query.value("chapters.uploaded")
-        uploaded = datetime.fromtimestamp(uploaded) if uploaded != -1 else None
-
-        return Chapter(
-            id=query.value("chapters.id"),
-            number=query.value("chapters.number"),
-            manga=manga,
-            title=query.value("chapters.title"),
-            uploaded=uploaded,
-            url=query.value("chapters.url"),
-            downloaded=bool(query.value("chapters.downloaded")),
-            read=bool(query.value("chapters.read")),
-        )
 
     def update_chapters(self, manga: Manga, chapters: list[SourceChapter]) -> bool:
         query = self.create_query()

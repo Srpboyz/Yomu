@@ -162,8 +162,8 @@ class MangaCard(QFrame, StackWidgetMixin):
     def _refresh_button_pressed(self) -> None:
         self.update_manga()
 
-    def _chapter_update_finished(self, manga: Manga, success: bool) -> None:
-        if manga == self.manga and not success:
+    def _chapter_update_finished(self, manga: Manga, _) -> None:
+        if manga == self.manga:
             self._load_sql_chapters()
 
     def _manga_details_updated(self, manga: Manga) -> None:

@@ -71,7 +71,7 @@ class Manga(Base):
 
 @dataclass(repr=True, eq=False, kw_only=True)
 class Chapter(Base):
-    number: int
+    number: int | float
     manga: Manga
     uploaded: datetime | None
     downloaded: bool
