@@ -1,5 +1,4 @@
-from typing import Any, Literal, TYPE_CHECKING
-from warnings import deprecated
+from typing import Any, Literal
 import json
 
 from bs4 import BeautifulSoup
@@ -9,9 +8,6 @@ from PyQt6.QtNetwork import QHttpHeaders, QNetworkReply
 from yomu.core.utils import MISSING
 
 from .request import Request, Url
-
-if TYPE_CHECKING:
-    from yomu.source.core import Source
 
 __all__ = ("Response",)
 
@@ -120,10 +116,6 @@ class Response(QObject):
 
     def as_json(self) -> Any:
         return json.loads(bytes(self))
-
-    @deprecated("Use `Response.as_json` instead")
-    def json(self) -> Any:
-        return self.as_json()
 
     def as_beautifulsoup(
         self, *, parser: Literal["html.parser", "lxml"] = "lxml"

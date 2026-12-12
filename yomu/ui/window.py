@@ -2,7 +2,7 @@ import sys
 from logging import Logger
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import pyqtSignal, QEvent, QObject, QPointF, Qt
+from PyQt6.QtCore import pyqtSignal, QEvent, QObject, QPointF, QSize, Qt
 from PyQt6.QtGui import QCloseEvent, QMouseEvent
 from PyQt6.QtWidgets import QMessageBox, QScrollArea, QVBoxLayout, QWidget
 
@@ -77,7 +77,7 @@ class ReaderWindow(QWidget):
         layout.addWidget(self.stack)
         self.setLayout(layout)
 
-        self.resize(self.screen().size() * 0.7)
+        self.resize(QSize(1920, 1080) * 0.7)
 
         self.addAction("Refresh").triggered.connect(self.titlebar.refresh_button.click)
         self.addAction("Close Window").triggered.connect(self.close)
@@ -261,7 +261,10 @@ if sys.platform == "win32":
         )
         link.SetWorkingDirectory(os.path.dirname(sys.executable))
         link.SetIconLocation(
-            os.path.abspath(os.path.join(utils.resource_path(), "icons", "app.ico")), 0
+            os.path.abspath(
+                os.path.join(core_utils.resource_path(), "icons", "app.ico")
+            ),
+            0,
         )
         properties = link.QueryInterface(propsys.IID_IPropertyStore)
         properties.SetValue(pscon.PKEY_Title, propsys.PROPVARIANTType("New Window"))
